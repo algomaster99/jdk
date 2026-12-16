@@ -309,6 +309,14 @@
   product(ccstr, CompileCommandFile, nullptr,                               \
           "Read compiler commands from this file [.hotspot_compiler]")      \
                                                                             \
+  product(ccstr, PortableProfile, nullptr,                                  \
+          "Read a portable profile from this file and compile each "        \
+          "method it lists once its class is initialized")                  \
+                                                                            \
+  product(ccstr, PortableProfileOutput, nullptr,                            \
+          "Write a portable profile of the methods compiled in this "       \
+          "run to this file at exit")                                       \
+                                                                            \
   product(ccstr, CompilerDirectivesFile, nullptr, DIAGNOSTIC,               \
           "Read compiler directives from this file")                        \
                                                                             \
