@@ -18,7 +18,7 @@ jobs:
 
     steps:
       - name: 'Checkout the JDK source'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -37,7 +37,7 @@ jobs:
 
       - name: 'Restore build cache'
         id: build-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/linux-x86_64-server-release
           key: build-${{ runner.os }}-${{ github.sha }}
@@ -60,7 +60,7 @@ jobs:
           platform: linux-x86_64-server-release
 
       - name: 'Save build cache'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         if: steps.build-cache.outputs.cache-hit != 'true'
         with:
           path: build/linux-x86_64-server-release
