@@ -6,9 +6,16 @@
 
 class InstanceKlass;
 
-// A portable profile is a text file listing methods and the highest tier each
-// was compiled at, one per line: "com/example/Foo.bar(I)V tier=4". It names
-// classes and methods only, so any JDK can read it.
+// A portable profile is a text file listing compiled methods, one per line:
+//   com/example/Foo.bar(I)V tier=4 invocations=5120 backedges=0 decompiles=0
+// It names classes and methods only, so any JDK can read it. Only tier is
+// required. Unknown keys are skipped, so a v1 file (tier only) still loads.
+//
+// Counter caveat: invocations and backedges are counted only in the
+// interpreter and in tier 2/3 code. Tier 1 and tier 4 code do not count, so
+// for a hot method they stop near its compile threshold. They measure how
+// long a method took to get hot, not how often it ran. Both saturate at
+// InvocationCounter::count_limit.
 //   -XX:PortableProfileOutput=<file>  at exit, write the methods compiled in this run
 //   -XX:PortableProfile=<file>        at startup, read the methods to compile early
 class PortableProfiles : AllStatic {
