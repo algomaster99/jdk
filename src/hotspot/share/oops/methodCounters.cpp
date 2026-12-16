@@ -25,6 +25,7 @@
 #include "cds/cdsConfig.hpp"
 #include "compiler/compiler_globals.hpp"
 #include "compiler/compilerOracle.hpp"
+#include "compiler/portableProfiles.hpp"
 #include "memory/metaspaceClosure.hpp"
 #include "oops/method.hpp"
 #include "oops/methodCounters.hpp"
@@ -49,7 +50,13 @@ MethodCounters::MethodCounters(const methodHandle& mh) :
   double scale = 1.0;
   CompilerOracle::has_option_value(mh, CompileCommandEnum::CompileThresholdScaling, scale);
 
-  _invoke_mask = right_n_bits(CompilerConfig::scaled_freq_log(Tier0InvokeNotifyFreqLog, scale)) << InvocationCounter::count_shift;
+  intx invoke_freq_log = CompilerConfig::scaled_freq_log(Tier0InvokeNotifyFreqLog, scale);
+  if (PortableProfiles::is_listed(mh())) {
+    // Report a method that a portable profile lists from (close to) its first call, so
+    // CompilationPolicy::common() can compile it then (see portableProfiles.hpp).
+    invoke_freq_log = MIN2(invoke_freq_log, PortableProfileNotifyFreqLog);
+  }
+  _invoke_mask = right_n_bits(invoke_freq_log) << InvocationCounter::count_shift;
   _backedge_mask = right_n_bits(CompilerConfig::scaled_freq_log(Tier0BackedgeNotifyFreqLog, scale)) << InvocationCounter::count_shift;
 }
 

@@ -44,7 +44,6 @@
 #include "code/dependencyContext.hpp"
 #include "compiler/compilationPolicy.hpp"
 #include "compiler/compileBroker.hpp"
-#include "compiler/portableProfiles.hpp"
 #include "gc/shared/collectedHeap.inline.hpp"
 #include "interpreter/bytecodeStream.hpp"
 #include "interpreter/oopMapCache.hpp"
@@ -1333,10 +1332,6 @@ void InstanceKlass::initialize_impl(TRAPS) {
   if (!HAS_PENDING_EXCEPTION) {
     set_initialization_state_and_notify(fully_initialized, CHECK);
     DEBUG_ONLY(vtable().verify(tty, true);)
-    // Only in the production run that reads a profile, not the recording run.
-    if (PortableProfile != nullptr) {
-      PortableProfiles::compile_listed_methods(this, THREAD);
-    }
     CompilationPolicy::replay_training_at_init(this, THREAD);
   }
   else {

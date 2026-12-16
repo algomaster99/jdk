@@ -28,6 +28,7 @@
 #include "compiler/compileBroker.hpp"
 #include "compiler/compilerDefinitions.inline.hpp"
 #include "compiler/compilerOracle.hpp"
+#include "compiler/portableProfiles.hpp"
 #include "memory/resourceArea.hpp"
 #include "oops/method.inline.hpp"
 #include "oops/methodData.hpp"
@@ -1289,12 +1290,19 @@ CompLevel CompilationPolicy::trained_transition(const methodHandle& method, Comp
 template<typename Predicate>
 CompLevel CompilationPolicy::common(const methodHandle& method, CompLevel cur_level, JavaThread* THREAD, bool disable_feedback) {
   CompLevel next_level = cur_level;
+  CompLevel profile_level = CompLevel_none;
 
   if (force_comp_at_level_simple(method)) {
     next_level = CompLevel_simple;
   } else if (is_trivial(method) || method->is_native()) {
     // We do not care if there is profiling data for these methods, throw them to compiler.
     next_level = CompilationModeFlag::disable_intermediate() ? CompLevel_full_optimization : CompLevel_simple;
+  } else if (cur_level == CompLevel_none &&
+             (profile_level = PortableProfiles::start_level(method())) != CompLevel_none) {
+    // A portable profile lists this method (see portableProfiles.hpp): leave the
+    // interpreter now, at the start level for its recorded tier, instead of waiting
+    // for the thresholds. Later transitions follow the standard rules.
+    next_level = profile_level;
   } else if (MethodTrainingData::have_data()) {
     MethodTrainingData* mtd = MethodTrainingData::find_fast(method);
     if (mtd == nullptr) {

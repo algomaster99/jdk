@@ -1,19 +1,12 @@
-#include "classfile/classLoaderData.hpp"
-#include "classfile/classLoaderDataGraph.hpp"
 #include "classfile/symbolTable.hpp"
 #include "classfile/systemDictionary.hpp"
-#include "compiler/compilationPolicy.hpp"
-#include "compiler/compileBroker.hpp"
 #include "compiler/compilerDefinitions.inline.hpp"
 #include "compiler/portableProfiles.hpp"
 #include "logging/log.hpp"
-#include "memory/iterator.hpp"
 #include "memory/resourceArea.hpp"
 #include "oops/instanceKlass.hpp"
 #include "oops/method.inline.hpp"
 #include "runtime/atomic.hpp"
-#include "runtime/handles.inline.hpp"
-#include "runtime/mutexLocker.hpp"
 #include "runtime/os.hpp"
 #include "utilities/growableArray.hpp"
 #include "utilities/ostream.hpp"
@@ -63,34 +56,16 @@ class PortableProfileEntry : public CHeapObj<mtCompiler> {
   Symbol* const _signature;
   const PortableProfileFields _fields;
   PortableProfileEntry* const _next;
+  volatile int _logged;  // set once start_level() has logged this entry
 
   PortableProfileEntry(Symbol* name, Symbol* signature, const PortableProfileFields& fields,
                        PortableProfileEntry* next)
-    : _name(name), _signature(signature), _fields(fields), _next(next) {}
+    : _name(name), _signature(signature), _fields(fields), _next(next), _logged(0) {}
 };
 
 // Class name -> its methods. Filled once at startup, read-only afterwards.
 typedef ResourceHashtable<Symbol*, PortableProfileEntry*, 1009, AnyObj::C_HEAP, mtCompiler> PortableProfileTable;
 static PortableProfileTable* volatile _table = nullptr;
-
-// Collects the initialized classes the profile lists. Only classes of the
-// built-in loaders, which are never unloaded, so the pointers stay valid
-// after the walk releases its lock.
-class PortableProfileInitializedClasses : public KlassClosure {
-  PortableProfileTable* const _table;
-  GrowableArray<InstanceKlass*>* const _found;
- public:
-  PortableProfileInitializedClasses(PortableProfileTable* table, GrowableArray<InstanceKlass*>* found)
-    : _table(table), _found(found) {}
-
-  void do_klass(Klass* k) {
-    if (k->is_instance_klass() && InstanceKlass::cast(k)->is_initialized() &&
-        k->class_loader_data()->is_permanent_class_loader_data() &&
-        _table->get(k->name()) != nullptr) {
-      _found->append(InstanceKlass::cast(k));
-    }
-  }
-};
 
 void PortableProfiles::load(TRAPS) {
   if (PortableProfile == nullptr) {
@@ -128,29 +103,14 @@ void PortableProfiles::load(TRAPS) {
   }
   fclose(file);
   Atomic::release_store(&_table, table);
-
-  // Most of java.base was initialized before this point, while _table was
-  // still null, so compile_listed_methods() skipped it. Catch those classes up.
-  // A class that finishes initializing during the walk may be handled twice.
-  // That is harmless: compile_listed_methods() skips compiled or queued methods.
-  ResourceMark rm(THREAD);
-  GrowableArray<InstanceKlass*> initialized;
-  PortableProfileInitializedClasses closure(table, &initialized);
-  {
-    // The walk holds a lock and forbids safepoints, so compile afterwards.
-    MutexLocker ml(THREAD, ClassLoaderDataGraph_lock);
-    ClassLoaderDataGraph::loaded_classes_do_keepalive(&closure);
-  }
-  for (int i = 0; i < initialized.length(); i++) {
-    compile_listed_methods(initialized.at(i), THREAD);
-  }
-  log_info(jit, compilation)("PortableProfile: %d methods from %s, %d listed classes already initialized",
-                             count, PortableProfile, initialized.length());
+  // Nothing to compile now: CompilationPolicy::common() picks each listed
+  // method up when the interpreter reports it (see portableProfiles.hpp).
+  log_info(jit, compilation)("PortableProfile: %d methods from %s", count, PortableProfile);
 }
 
 // The start tier CompilationPolicy::trained_transition_from_none() picks for
 // training data without a profile. C2 needs a profile, so tier 4 starts at 3.
-static CompLevel start_level(int tier) {
+static CompLevel level_for_tier(int tier) {
   switch (tier) {
     case CompLevel_simple:            return CompLevel_simple;
     case CompLevel_full_optimization: return CompLevel_full_profile;
@@ -158,35 +118,37 @@ static CompLevel start_level(int tier) {
   }
 }
 
-void PortableProfiles::compile_listed_methods(InstanceKlass* ik, TRAPS) {
+// The profile entry for m, or null. The table is read-only once published.
+static PortableProfileEntry* find(const Method* m) {
   PortableProfileTable* table = Atomic::load_acquire(&_table);
-  PortableProfileEntry** head = (table == nullptr) ? nullptr : table->get(ik->name());
-  if (head == nullptr) {
-    return;
-  }
-  for (PortableProfileEntry* e = *head; e != nullptr; e = e->_next) {
-    Method* m = ik->find_method(e->_name, e->_signature);
-    if (m == nullptr) {
-      continue;
+  PortableProfileEntry** head = (table == nullptr) ? nullptr : table->get(m->method_holder()->name());
+  for (PortableProfileEntry* e = (head == nullptr) ? nullptr : *head; e != nullptr; e = e->_next) {
+    if (e->_name == m->name() && e->_signature == m->signature()) {
+      return e;
     }
-    methodHandle mh(THREAD, m);
+  }
+  return nullptr;
+}
+
+bool PortableProfiles::is_listed(const Method* m) {
+  return find(m) != nullptr;
+}
+
+CompLevel PortableProfiles::start_level(const Method* m) {
+  PortableProfileEntry* e = find(m);
+  if (e == nullptr) {
+    return CompLevel_none;
+  }
+  CompLevel level = level_for_tier(e->_fields.tier);
+  // Called on every notification until the compile lands, so log each entry once.
+  if (log_is_enabled(Debug, jit, compilation) && Atomic::cmpxchg(&e->_logged, 0, 1) == 0) {
+    ResourceMark rm;
     const PortableProfileFields& f = e->_fields;
-    CompLevel level = start_level(f.tier);
-    if (mh->highest_comp_level() >= level || !CompilationPolicy::can_be_compiled(mh, level) ||
-        CompileBroker::compilation_is_in_queue(mh)) {
-      continue;
-    }
-    if (log_is_enabled(Debug, jit, compilation)) {
-      ResourceMark rm(THREAD);
-      log_debug(jit, compilation)("PortableProfile: %s at tier %d (invocations=%d backedges=%d decompiles=%d)",
-                                  mh->name_and_sig_as_C_string(), (int)level,
-                                  f.invocations, f.backedges, f.decompiles);
-    }
-    CompileBroker::compile_method(mh, InvocationEntryBci, level, 0, CompileTask::Reason_MustBeCompiled, THREAD);
-    if (HAS_PENDING_EXCEPTION) {
-      CLEAR_PENDING_EXCEPTION;
-    }
+    log_debug(jit, compilation)("PortableProfile: %s at tier %d (invocations=%d backedges=%d decompiles=%d)",
+                                m->name_and_sig_as_C_string(), (int)level,
+                                f.invocations, f.backedges, f.decompiles);
   }
+  return level;
 }
 
 static GrowableArray<Method*>* _compiled = nullptr;
