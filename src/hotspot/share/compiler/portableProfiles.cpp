@@ -113,10 +113,6 @@ static PortableProfileEntry* find(const Method* m) {
   return nullptr;
 }
 
-bool PortableProfiles::is_listed(const Method* m) {
-  return find(m) != nullptr;
-}
-
 CompLevel PortableProfiles::tier_in_readable_profile(const Method* m) {
   PortableProfileEntry* e = find(m);
   if (e == nullptr) {

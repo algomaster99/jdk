@@ -314,12 +314,6 @@
           "method it lists when the interpreter first reports the method "  \
           "to the compilation policy")                                      \
                                                                             \
-  product(intx, PortableProfileNotifyFreqLog, 0,                            \
-          "The interpreter reports a method listed in the PortableProfile " \
-          "every 2^n invocations (0: from its first call) instead of "      \
-          "every 2^Tier0InvokeNotifyFreqLog")                               \
-          range(0, 30)                                                      \
-                                                                            \
   product(ccstr, PortableProfileOutput, nullptr,                            \
           "Write a portable profile of the methods compiled in this "       \
           "run to this file at exit")                                       \

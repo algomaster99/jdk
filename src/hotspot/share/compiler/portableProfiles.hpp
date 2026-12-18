@@ -28,8 +28,6 @@ class PortableProfiles : AllStatic {
   // In -Xshare:dump, loads the profile's classes and stores each listed method's tier and MethodData as training data.
   static void create_training_data(TRAPS);
 
-  // Whether the profile lists m.
-  static bool is_listed(const Method* m);
   // The level to compile m at, or CompLevel_none if it is not listed.
   static CompLevel tier_in_readable_profile(const Method* m);
 };
