@@ -135,21 +135,6 @@ static void collect_compiled(Method* m) {
   }
 }
 
-// Writes a profiled type: the class seen, "unknown" if several were seen, else "none"; "+null" if null was seen.
-static void print_type(outputStream* out, intptr_t v) {
-  Klass* k = TypeEntries::valid_klass(v);
-  if (TypeEntries::is_type_unknown(v)) {
-    out->print("unknown");
-  } else if (k != nullptr && k->is_loader_present_and_alive()) {
-    out->print("%s", k->name()->as_C_string());
-  } else {
-    out->print("none");
-  }
-  if (TypeEntries::was_null_seen(v)) {
-    out->print("+null");
-  }
-}
-
 // Writes the deoptimization recorded at a bytecode, if any, e.g. " trap=null_check+recompiled".
 static void print_trap(outputStream* out, int trap_state) {
   int reason = Deoptimization::trap_state_reason(trap_state);
@@ -166,20 +151,6 @@ static void print_receivers(outputStream* out, ReceiverTypeData* d) {
     if (k != nullptr && k->is_loader_present_and_alive()) {
       out->print(" %s=%u", k->name()->as_C_string(), d->receiver_count(row));
     }
-  }
-}
-
-// Writes the types passed to and returned by a call; slotN is the argument in stack slot N.
-template <class T> static void print_call_types(outputStream* out, T* call) {
-  if (call->has_arguments()) {
-    for (int i = 0; i < call->number_of_arguments(); i++) {
-      out->print(" slot%u=", call->args()->stack_slot(i));
-      print_type(out, call->args()->type(i));
-    }
-  }
-  if (call->has_return()) {
-    out->print(" ret=");
-    print_type(out, call->ret()->type());
   }
 }
 
@@ -205,6 +176,7 @@ static void write_method_data(outputStream* out, MethodData* mdo) {
       out->print(" bit");
       break;
     case DataLayout::counter_data_tag:  // invokestatic, invokespecial, invokedynamic: times run
+    case DataLayout::call_type_data_tag:
       out->print(" counter count=%d", pd->as_CounterData()->count());
       break;
     case DataLayout::jump_data_tag:  // goto, jsr: times taken
@@ -226,17 +198,9 @@ static void write_method_data(outputStream* out, MethodData* mdo) {
       print_receivers(out, pd->as_ReceiverTypeData());
       break;
     case DataLayout::virtual_call_data_tag:  // invokevirtual, invokeinterface: count = calls on other classes
-      out->print(" virtual_call count=%d", pd->as_CounterData()->count());
-      print_receivers(out, pd->as_ReceiverTypeData());
-      break;
     case DataLayout::virtual_call_type_data_tag:
       out->print(" virtual_call count=%d", pd->as_CounterData()->count());
       print_receivers(out, pd->as_ReceiverTypeData());
-      print_call_types(out, pd->as_VirtualCallTypeData());
-      break;
-    case DataLayout::call_type_data_tag:
-      out->print(" call count=%d", pd->as_CounterData()->count());
-      print_call_types(out, pd->as_CallTypeData());
       break;
     case DataLayout::ret_data_tag: {  // ret: times it returned to each bci
       RetData* d = pd->as_RetData();
@@ -258,33 +222,17 @@ static void write_method_data(outputStream* out, MethodData* mdo) {
     out->cr();
   }
 
-  ParametersTypeData* parameters = mdo->parameters_type_data();
-  if (parameters != nullptr) {
-    out->print("    parameters");
-    for (int i = 0; i < parameters->number_of_parameters(); i++) {
-      out->print(" slot%u=", parameters->parameters()->stack_slot(i));
-      print_type(out, parameters->parameters()->type(i));
-    }
-    out->cr();
-  }
-
   // Deoptimizations at bytecodes without other profile data.
   stringStream traps;
   {
     MutexLocker ml(mdo->extra_data_lock(), Mutex::_no_safepoint_check_flag);
     for (DataLayout* dp = mdo->extra_data_base(); dp < mdo->args_data_limit(); dp = MethodData::next_extra(dp)) {
-      if (dp->tag() == DataLayout::bit_data_tag) {
-        traps.print("    @%d bit", dp->bci());
-      } else if (dp->tag() == DataLayout::speculative_trap_data_tag) {
-        Method* m = SpeculativeTrapData(dp).method();
-        if (m == nullptr || !m->method_holder()->is_loader_present_and_alive()) {
-          continue;
-        }
-        traps.print("    @%d speculative method=%s.%s%s", dp->bci(), m->method_holder()->name()->as_C_string(),
-                    m->name()->as_C_string(), m->signature()->as_C_string());
-      } else {
+      if (dp->tag() == DataLayout::speculative_trap_data_tag) {
+        continue;  // failed type speculations are not written
+      } else if (dp->tag() != DataLayout::bit_data_tag) {
         break;
       }
+      traps.print("    @%d bit", dp->bci());
       print_trap(&traps, dp->trap_state());
       traps.cr();
     }
@@ -311,7 +259,7 @@ void PortableProfiles::write() {
   ResourceMark rm;
   _compiled = new GrowableArray<Method*>(1024);
   SystemDictionary::methods_do(collect_compiled); // collect first: methods_do holds a lock
-  out.print_cr("# portable profile v3");
+  out.print_cr("# portable profile v4");
   for (int i = 0; i < _compiled->length(); i++) {
     Method* m = _compiled->at(i);
     MethodData* mdo = m->method_data();
@@ -386,21 +334,6 @@ static Method* load_method(char* s, TRAPS) {
   return ik->find_method(name, signature);
 }
 
-// The type cell for a written type: a class, "unknown" or "none", with "+null" if null was seen.
-static intptr_t type_cell(char* v, TRAPS) {
-  intptr_t cell = 0;
-  size_t len = strlen(v);
-  if (len > 5 && strcmp(v + len - 5, "+null") == 0) {
-    cell = TypeEntries::null_seen;
-    v[len - 5] = '\0';
-  }
-  if (strcmp(v, "none") == 0) {
-    return cell;
-  }
-  Klass* k = (strcmp(v, "unknown") == 0) ? nullptr : load_klass(v, THREAD);
-  return (k != nullptr) ? TypeEntries::with_status(k, cell) : (cell | TypeEntries::type_unknown);
-}
-
 // The deoptimization reason with this name, or Reason_none.
 static int reason_named(const char* name) {
   for (int r = 0; r < Deoptimization::Reason_LIMIT; r++) {
@@ -429,22 +362,6 @@ static int trap_state(char* v) {
 // Sets the cell at offset in entry pd.
 static void set_cell(ProfileData* pd, ByteSize offset, intptr_t value) {
   *(intptr_t*)(pd->dp() + in_bytes(offset)) = value;
-}
-
-// Sets an argument type (key slotN) or the return type (key ret) of a call.
-template <class T> static void set_call_type(T* call, const char* key, intptr_t cell) {
-  if (strcmp(key, "ret") == 0) {
-    if (call->has_return()) {
-      set_cell(call, call->return_type_offset(), cell);
-    }
-  } else if (call->has_arguments()) {
-    uint slot = (uint)number(key + strlen("slot"));
-    for (int i = 0; i < call->number_of_arguments(); i++) {
-      if (call->args()->stack_slot(i) == slot) {
-        set_cell(call, call->argument_type_offset(i), cell);
-      }
-    }
-  }
 }
 
 // Sets mdo's whole-method counters from the fields of an mdo line.
@@ -487,6 +404,7 @@ static void apply_counters(MethodData* mdo, Tokens* t) {
 }
 
 // Whether key names a field of an entry line rather than a class seen by a call or type check.
+// method, ret and slotN are v3 type fields, now skipped.
 static bool is_field(const char* key) {
   return strcmp(key, "count") == 0 || strcmp(key, "taken") == 0 || strcmp(key, "not_taken") == 0 ||
          strcmp(key, "default") == 0 || strcmp(key, "trap") == 0 || strcmp(key, "method") == 0 ||
@@ -496,6 +414,9 @@ static bool is_field(const char* key) {
 
 // Fills mdo's entry at bci from the fields of an "@<bci> <kind> <field>..." line; false if mdo has no such entry.
 static bool apply_entry(MethodData* mdo, int bci, const char* kind, Tokens* t, TRAPS) {
+  if (strcmp(kind, "speculative") == 0) {
+    return false;  // v3 failed type speculation, no longer applied
+  }
   if (strcmp(kind, "handler_entered") == 0) {
     BitData* handler = mdo->exception_handler_bci_to_data_or_null(bci);
     if (handler != nullptr) {
@@ -506,8 +427,7 @@ static bool apply_entry(MethodData* mdo, int bci, const char* kind, Tokens* t, T
   // Load every class first: class loading may safepoint, which extra_data_lock does not allow.
   GrowableArray<char*> keys;
   GrowableArray<char*> values;
-  GrowableArray<intptr_t> cells;  // the class of a receiver, or the cell of a type
-  Method* speculative = nullptr;
+  GrowableArray<intptr_t> cells;  // the class of a receiver
   for (char* token = t->next(); token != nullptr; token = t->next()) {
     char* eq = strchr(token, '=');
     char* value = nullptr;
@@ -516,23 +436,15 @@ static bool apply_entry(MethodData* mdo, int bci, const char* kind, Tokens* t, T
       value = eq + 1;
     }
     intptr_t cell = 0;
-    if (value != nullptr && (strncmp(token, "slot", 4) == 0 || strcmp(token, "ret") == 0)) {
-      cell = type_cell(value, THREAD);
-    } else if (value != nullptr && strcmp(token, "method") == 0) {
-      speculative = load_method(value, THREAD);
-    } else if (value != nullptr && !is_field(token)) {
+    if (value != nullptr && !is_field(token)) {
       cell = (intptr_t)load_klass(token, THREAD);
     }
     keys.append(token);
     values.append(value);
     cells.append(cell);
   }
-  if (strcmp(kind, "speculative") == 0 && speculative == nullptr) {
-    return false;
-  }
-
   MutexLocker ml(mdo->extra_data_lock(), Mutex::_no_safepoint_check_flag);
-  ProfileData* pd = (speculative != nullptr) ? mdo->allocate_bci_to_data(bci, speculative) : mdo->bci_to_data(bci);
+  ProfileData* pd = mdo->bci_to_data(bci);
   if (pd == nullptr && strcmp(kind, "bit") == 0) {
     pd = mdo->allocate_bci_to_data(bci, nullptr);  // a trap at a bytecode without other profile data
   }
@@ -562,12 +474,6 @@ static bool apply_entry(MethodData* mdo, int bci, const char* kind, Tokens* t, T
       }
     } else if (strcmp(key, "trap") == 0) {
       pd->set_trap_state(trap_state(v));
-    } else if (strncmp(key, "slot", 4) == 0 || strcmp(key, "ret") == 0) {
-      if (pd->is_VirtualCallTypeData()) {
-        set_call_type(pd->as_VirtualCallTypeData(), key, cells.at(i));
-      } else if (pd->is_CallTypeData()) {
-        set_call_type(pd->as_CallTypeData(), key, cells.at(i));
-      }
     } else if (cells.at(i) != 0 && pd->is_ReceiverTypeData()) {
       ReceiverTypeData* d = pd->as_ReceiverTypeData();
       if (row < ReceiverTypeData::row_limit()) {
@@ -580,25 +486,6 @@ static bool apply_entry(MethodData* mdo, int bci, const char* kind, Tokens* t, T
     }
   }
   return true;
-}
-
-// Sets the parameter types of mdo from the fields of a "parameters slotN=<type>..." line.
-static void apply_parameters(MethodData* mdo, Tokens* t, TRAPS) {
-  ParametersTypeData* parameters = mdo->parameters_type_data();
-  for (char* token = t->next(); token != nullptr && parameters != nullptr; token = t->next()) {
-    char* eq = strchr(token, '=');
-    if (eq == nullptr || strncmp(token, "slot", 4) != 0) {
-      continue;
-    }
-    *eq = '\0';
-    uint slot = (uint)number(token + 4);
-    intptr_t cell = type_cell(eq + 1, THREAD);
-    for (int i = 0; i < parameters->number_of_parameters(); i++) {
-      if (parameters->parameters()->stack_slot(i) == slot) {
-        set_cell(parameters, ParametersTypeData::type_offset(i), cell);
-      }
-    }
-  }
 }
 
 void PortableProfiles::create_training_data(TRAPS) {
@@ -664,8 +551,6 @@ void PortableProfiles::create_training_data(TRAPS) {
       } else {
         missing_entries++;
       }
-    } else if (mdo != nullptr && strcmp(first, "parameters") == 0) {
-      apply_parameters(mdo, &t, THREAD);
     }
   }
   log_info(aot)("PortableProfile: training data for %d methods (%d not found), %d MethodData entries "
