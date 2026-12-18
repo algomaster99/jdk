@@ -31,7 +31,7 @@ class PortableProfiles : AllStatic {
   // Whether the profile lists m.
   static bool is_listed(const Method* m);
   // The level to compile m at, or CompLevel_none if it is not listed.
-  static CompLevel start_level(const Method* m);
+  static CompLevel tier_in_readable_profile(const Method* m);
 };
 
 #endif // SHARE_COMPILER_PORTABLEPROFILES_HPP

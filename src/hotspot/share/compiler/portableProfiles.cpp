@@ -43,7 +43,7 @@ class PortableProfileEntry : public CHeapObj<mtCompiler> {
   Symbol* const _signature;
   const int _tier;  // highest tier compiled at
   PortableProfileEntry* const _next;
-  volatile int _logged;  // set once start_level() has logged this entry
+  volatile int _logged;  // set once tier_in_readable_profile() has logged this entry
 
   PortableProfileEntry(Symbol* name, Symbol* signature, int tier, PortableProfileEntry* next)
     : _name(name), _signature(signature), _tier(tier), _next(next), _logged(0) {}
@@ -117,7 +117,7 @@ bool PortableProfiles::is_listed(const Method* m) {
   return find(m) != nullptr;
 }
 
-CompLevel PortableProfiles::start_level(const Method* m) {
+CompLevel PortableProfiles::tier_in_readable_profile(const Method* m) {
   PortableProfileEntry* e = find(m);
   if (e == nullptr) {
     return CompLevel_none;

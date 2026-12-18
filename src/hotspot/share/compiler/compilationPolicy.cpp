@@ -1298,7 +1298,7 @@ CompLevel CompilationPolicy::common(const methodHandle& method, CompLevel cur_le
     // We do not care if there is profiling data for these methods, throw them to compiler.
     next_level = CompilationModeFlag::disable_intermediate() ? CompLevel_full_optimization : CompLevel_simple;
   } else if (cur_level == CompLevel_none &&
-             (profile_level = PortableProfiles::start_level(method())) != CompLevel_none) {
+             (profile_level = PortableProfiles::tier_in_readable_profile(method())) != CompLevel_none) {
     // A portable profile lists this method (see portableProfiles.hpp): leave the
     // interpreter now, at the start level for its recorded tier, instead of waiting
     // for the thresholds. Later transitions follow the standard rules.
