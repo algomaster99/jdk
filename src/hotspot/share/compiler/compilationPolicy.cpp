@@ -1125,7 +1125,10 @@ CompLevel CompilationPolicy::trained_transition_from_none(const methodHandle& me
     return CompLevel_none;
   }
 
+  // final_profile is the method data object (mdo)
   bool training_has_profile = (mtd->final_profile() != nullptr);
+  // tier 4 classes have the training profile (MDO) so this branch is skipped for ALL tier 4 classes in our
+  // readable portable profile
   if (mtd->saw_level(CompLevel_full_optimization) && !training_has_profile) {
     return CompLevel_full_profile;
   }

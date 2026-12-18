@@ -714,6 +714,9 @@ public:
   static CompileTrainingData* allocate(MethodTrainingData* mtd, int level, int compile_id) {
     return TrainingData::allocate<CompileTrainingData>(mtd, level, compile_id);
   }
+
+  // this helps adding compile training data to an archive built from our profiles
+  static CompileTrainingData* make(MethodTrainingData* mtd, int level, int compile_id) NOT_CDS_RETURN_(nullptr);
 };
 
 // Record information about a method at the time compilation is requested.

@@ -267,6 +267,16 @@ uint CompileTrainingData::compute_init_deps_left(bool count_initialized) {
   return left;
 }
 
+CompileTrainingData* CompileTrainingData::make(MethodTrainingData* mtd, int level, int compile_id) {
+  TrainingDataLocker l;
+  CompileTrainingData* ctd = allocate(mtd, level, compile_id);
+  if (ctd != nullptr) {
+    mtd->_last_toplevel_compiles[level - 1] = ctd;
+    mtd->notice_toplevel_compilation(level);
+  }
+  return ctd;
+}
+
 void CompileTrainingData::print_on(outputStream* st, bool name_only) const {
   _method->print_on(st, true);
   st->print("#%dL%d", _compile_id, _level);

@@ -529,6 +529,9 @@ void PortableProfiles::create_training_data(TRAPS) {
       }
       mtd->notice_compilation(tier);
       mtd->notice_toplevel_compilation(tier);
+      if (tier == CompLevel_full_optimization) {
+        CompileTrainingData::make(mtd, tier, methods + 1);
+      }
       methods++;
     } else if (method == nullptr) {
       continue;
