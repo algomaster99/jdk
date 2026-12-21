@@ -30,6 +30,7 @@
 #include "cds/heapShared.hpp"
 #include "classfile/classLoaderDataShared.hpp"
 #include "classfile/moduleEntry.hpp"
+#include "compiler/compiler_globals.hpp"
 #include "include/jvm_io.h"
 #include "logging/log.hpp"
 #include "memory/universe.hpp"
@@ -704,6 +705,14 @@ void CDSConfig::setup_compiler_args() {
     // JEP 483 workflow -- assembly
     FLAG_SET_ERGO(AOTRecordTraining, false);
     FLAG_SET_ERGO_IF_DEFAULT(AOTReplayTraining, true);
+  } else if (is_dumping_classic_static_archive() && AOTClassLinking && PortableProfile != nullptr) {
+    // -Xshare:dump with a portable profile: build the archive's training data from the profile.
+    // AOTRecordTraining is what lets create_training_data() make TrainingData and lets the
+    // archive writer keep it. The data comes from the profile, not from this run.
+    FLAG_SET_ERGO(AOTRecordTraining, true);
+    // There is no archive to read training data from, and TrainingData::initialize() does not
+    // allow reading and writing training data in the same JVM.
+    FLAG_SET_ERGO(AOTReplayTraining, false);
   } else if (is_using_archive() && new_aot_flags_used()) {
     // JEP 483 workflow -- production
     FLAG_SET_ERGO(AOTRecordTraining, false);
