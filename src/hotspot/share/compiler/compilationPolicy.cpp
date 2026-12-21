@@ -1116,6 +1116,12 @@ void CompilationPolicy::create_mdo(const methodHandle& mh, JavaThread* THREAD) {
   }
 }
 
+// Whether training compiled the method, or inlined it, at any level.
+static bool saw_any_level(const MethodTrainingData* mtd) {
+  return mtd->saw_level(CompLevel_simple) || mtd->saw_level(CompLevel_limited_profile) ||
+         mtd->saw_level(CompLevel_full_profile) || mtd->saw_level(CompLevel_full_optimization);
+}
+
 CompLevel CompilationPolicy::trained_transition_from_none(const methodHandle& method, CompLevel cur_level, MethodTrainingData* mtd, JavaThread* THREAD) {
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_none);
@@ -1297,8 +1303,9 @@ CompLevel CompilationPolicy::common(const methodHandle& method, CompLevel cur_le
     next_level = CompilationModeFlag::disable_intermediate() ? CompLevel_full_optimization : CompLevel_simple;
   } else if (MethodTrainingData::have_data()) {
     MethodTrainingData* mtd = MethodTrainingData::find_fast(method);
-    if (mtd == nullptr) {
+    if (mtd == nullptr || !saw_any_level(mtd)) {
       // We haven't see compilations of this method in training. It's either very cold or the behavior changed.
+      // Training data from a portable profile has only a MethodData, no compilations, and lands here too.
       // Feed it to the standard TF with no profiling delay.
       next_level = standard_transition<Predicate>(method, cur_level, false /*delay_profiling*/, disable_feedback);
     } else {

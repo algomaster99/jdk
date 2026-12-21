@@ -36,6 +36,7 @@
 #include "compiler/compilationMemoryStatistic.hpp"
 #include "compiler/compileBroker.hpp"
 #include "compiler/compilerOracle.hpp"
+#include "compiler/portableProfiles.hpp"
 #include "gc/shared/collectedHeap.hpp"
 #include "gc/shared/stringdedup/stringDedup.hpp"
 #include "interpreter/bytecodeHistogram.hpp"
@@ -435,6 +436,8 @@ void before_exit(JavaThread* thread, bool halt) {
   DynamicArchive::dump_at_exit(thread);
   assert(!thread->has_pending_exception(), "must be");
 #endif
+
+  PortableProfiles::write();
 
   // Actual shutdown logic begins here.
 

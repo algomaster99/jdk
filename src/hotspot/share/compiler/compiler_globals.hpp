@@ -309,6 +309,16 @@
   product(ccstr, CompileCommandFile, nullptr,                               \
           "Read compiler commands from this file [.hotspot_compiler]")      \
                                                                             \
+  product(ccstr, PortableProfile, nullptr,                                  \
+          "With -Xshare:dump and -XX:+AOTClassLinking, store the facts "    \
+          "of this portable profile (see portableProfiles.hpp) as "         \
+          "training data in the archive")                                   \
+                                                                            \
+  product(ccstr, PortableProfileOutput, nullptr,                            \
+          "Write a portable profile of the methods executed in this run "   \
+          "to this file at exit: how often calls ran, the classes and "     \
+          "nulls seen, and branch directions")                              \
+                                                                            \
   product(ccstr, CompilerDirectivesFile, nullptr, DIAGNOSTIC,               \
           "Read compiler directives from this file")                        \
                                                                             \

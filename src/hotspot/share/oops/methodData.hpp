@@ -92,7 +92,7 @@ private:
       u1 _tag;
       u1 _flags;
       u2 _bci;
-      u4 _traps;
+      u4 _traps; // PortableProfile: very JIT dependent
     } _struct;
   } _header;
 
@@ -1701,6 +1701,15 @@ public:
     return array_uint_at(case_array_start +
                          index * per_case_cell_count +
                          relative_count_off_set);
+  }
+  void set_default_count(uint count) {
+    array_set_int_at(default_count_off_set, (int)count);
+  }
+  void set_count_at(int index, uint count) {
+    array_set_int_at(case_array_start +
+                     index * per_case_cell_count +
+                     relative_count_off_set,
+                     (int)count);
   }
   int displacement_at(int index) const {
     return array_int_at(case_array_start +
